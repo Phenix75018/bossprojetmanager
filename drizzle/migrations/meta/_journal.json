@@ -29,6 +29,13 @@
       "when": 1793913284726,
       "tag": "0003_propagate_document_modification_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796678379983,
+      "tag": "0004_restore_explicit_public_table_grants",
+      "breakpoints": true
     }
   ]
 }

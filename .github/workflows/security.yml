@@ -41,12 +41,16 @@ jobs:
         with:
           node-version: "20"
 
-      # Regenerate a package-lock so `npm audit` can run against the resolved tree.
-      - name: Generate npm lockfile for audit
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-
-      - name: Run npm audit (fail on high/critical)
-        run: npx --yes audit-ci@^7 --high --report-type=summary
+      # Audit a clean resolution in an isolated directory. Reusing the legacy
+      # package-lock would preserve vulnerable versions already pinned there.
+      - name: Run clean npm audit (fail on high/critical)
+        run: |
+          set -euo pipefail
+          audit_dir=$(mktemp -d)
+          cp package.json "$audit_dir/package.json"
+          cd "$audit_dir"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npx --yes audit-ci@^7 --high --report-type=summary
 
   # ---------------------------------------------------------------------------
   # 2. Secret scanning (catches leaked tokens / API keys in PR diffs)
@@ -63,6 +67,7 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "true"
           GITLEAKS_ENABLE_SUMMARY: "true"
 
@@ -99,26 +104,7 @@ jobs:
 
       - name: Check every public CREATE TABLE has RLS + GRANT
         shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          fail=0
-          for f in supabase/migrations/*.sql; do
-            # Extract table names created in the public schema
-            tables=$(grep -Eio 'create table[[:space:]]+(if not exists[[:space:]]+)?public\.[a-z_][a-z0-9_]*' "$f" \
-                     | sed -E 's/.*public\.//I' | tr '[:upper:]' '[:lower:]' | sort -u || true)
-            for t in $tables; do
-              if ! grep -Eiq "alter table[[:space:]]+(only[[:space:]]+)?public\.${t}[[:space:]]+enable row level security" "$f"; then
-                echo "::error file=$f::Table public.${t} created without ENABLE ROW LEVEL SECURITY"
-                fail=1
-              fi
-              if ! grep -Eiq "grant[[:space:]].*on[[:space:]]+(table[[:space:]]+)?public\.${t}[[:space:]]+to" "$f"; then
-                echo "::error file=$f::Table public.${t} created without an explicit GRANT (Data API will be unreachable)"
-                fail=1
-              fi
-            done
-          done
-          exit $fail
+        run: bash .github/scripts/check-migrations.sh
 
       - name: Forbid plaintext share_password usage
         shell: bash
@@ -126,8 +112,8 @@ jobs:
           set -euo pipefail
           # The hash_share_password_if_needed trigger must hash any plaintext value.
           # Catch obvious regressions like comparing share_password directly to user input.
-          if grep -rnE "share_password[[:space:]]*=[[:space:]]*('[^']+'|\$[0-9]+)" supabase/migrations 2>/dev/null \
-             | grep -v "hash_share_password_if_needed\|crypt(" ; then
+          if grep -rnE "share_password[[:space:]]*=[[:space:]]*('[^']+'|\$[0-9]+)" supabase/migrations drizzle/migrations 2>/dev/null \
+              | grep -v "hash_share_password_if_needed\|crypt(" ; then
             echo "::error::Direct assignment to share_password found. Always rely on the hashing trigger."
             exit 1
           fi

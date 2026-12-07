@@ -1,0 +1,14 @@
+title = "Boss Project Manager secret scanning"
+
+[extend]
+useDefault = true
+
+# Supabase publishable keys are designed for browser use and are not secrets.
+# Keep the JWT rule active for every other value and every other variable.
+[allowlist]
+description = "Public Supabase browser publishable key only"
+targetRules = ["jwt"]
+regexTarget = "line"
+regexes = [
+  '''VITE_SUPABASE_PUBLISHABLE_KEY\s*=\s*["']?eyJ''',
+]

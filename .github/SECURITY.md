@@ -11,7 +11,7 @@ detected. Jobs:
 | `dependency-audit` | `npm audit` via `audit-ci` | High/critical CVEs in npm dependencies |
 | `secret-scan` | `gitleaks` | API keys, tokens, private keys committed to the repo |
 | `codeql` | GitHub CodeQL (`security-and-quality`) | XSS, injection, unsafe patterns in TS/JS |
-| `supabase-migrations` | Custom shell checks | New `public` tables missing RLS or `GRANT`, plaintext `share_password` writes, list of `verify_jwt = false` edge functions |
+| `supabase-migrations` | Custom shell checks | Every `public` table missing RLS or `GRANT` across the cumulative Supabase and Drizzle migration history, plaintext `share_password` writes, list of `verify_jwt = false` edge functions |
 
 A weekly cron also runs the full scan to catch newly disclosed CVEs against
 unchanged code.
@@ -92,10 +92,15 @@ Please open a private security advisory via GitHub
 Before opening a PR you can replicate the most useful checks locally:
 
 ```sh
-# Dependency CVEs
-npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-npx audit-ci@^7 --high
+# Dependency CVEs against a clean resolution (never the legacy npm lockfile)
+audit_dir=$(mktemp -d)
+cp package.json "$audit_dir/package.json"
+(cd "$audit_dir" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npx audit-ci@^7 --high)
 
-# Secret scan
-gitleaks detect --no-banner
+# Secret scan (the publishable browser key is allowlisted; private keys are not)
+gitleaks git --config .gitleaks.toml --no-banner --redact .
+
+# Migration checks, including later corrective migrations
+bash .github/scripts/check-migrations.sh
+bash .github/scripts/test-check-migrations.sh
 ```
