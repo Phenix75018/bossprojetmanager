@@ -36,6 +36,20 @@
       "when": 1796678379983,
       "tag": "0004_restore_explicit_public_table_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797711234812,
+      "tag": "0005_market_study_read_sharing",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797711282857,
+      "tag": "0006_market_study_share_links",
+      "breakpoints": true
     }
   ]
 }

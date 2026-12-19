@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { canEditStudy } from "@/lib/studyAccess";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, CalendarDays, CheckCircle2, Clock, DollarSign, Radio } from "lucide-react";
@@ -11,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { dispatchTasks } from "@/components/CalendarView";
 
-type Project = { id: string; title: string; deadline: string | null; completion_percent: number };
+type Project = { user_id: string; id: string; title: string; deadline: string | null; completion_percent: number };
 type Phase = { id: string; name: string; project_id: string; sort_order: number };
 type Task = { id: string; phase_id: string; title: string; status: string; priority: string; duration_hours: number };
 type Subtask = { id: string; task_id: string; status: string };
@@ -35,10 +37,23 @@ export default function LiveTracking() {
   const [projectFull, setProjectFull] = useState<any>(null);
   const [lastSync, setLastSync] = useState<Date | null>(null);
   const [live, setLive] = useState(false);
+  const shared = useQuery({ queryKey: ["shared-study-tracking", user?.id], enabled: !!user, refetchInterval: 15000, queryFn: async () => {
+    const { data, error } = await supabase.rpc("shared_market_study_tracking");
+    if (error) throw error;
+    return (data ?? []) as any[];
+  }});
+  const allProjects = [...projects, ...(shared.data ?? []).map((s) => s.project)];
+  const sharedProject = shared.data?.find((s) => s.project.id === projectId);
+  const readOnly = !!sharedProject;
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("project");
+    if (wanted && shared.data?.some((s) => s.project.id === wanted)) setProjectId(wanted);
+    else if (!projectId && shared.data?.[0]) setProjectId(shared.data[0].project.id);
+  }, [shared.data, projectId]);
 
   useEffect(() => {
     if (!user) return;
-    supabase.from("projects").select("id,title,deadline,completion_percent").order("updated_at", { ascending: false }).then(({ data }) => {
+    supabase.from("projects").select("id,user_id,title,deadline,completion_percent").order("updated_at", { ascending: false }).then(({ data }) => {
       setProjects((data as Project[]) ?? []);
       const wanted = new URLSearchParams(window.location.search).get("project");
       if (wanted && data?.some((p: any) => p.id === wanted)) setProjectId(wanted);
@@ -48,6 +63,11 @@ export default function LiveTracking() {
 
   const load = useCallback(async () => {
     if (!projectId) return;
+    if (sharedProject) {
+      setProjectFull(sharedProject.project); setPhases(sharedProject.phases); setTasks(sharedProject.tasks);
+      setSubtasks(sharedProject.subtasks); setEvents(sharedProject.events); setLines(sharedProject.lines); setLastSync(new Date()); return;
+    }
+    if (!projects.some((p) => p.id === projectId)) return;
     const { data: ph } = await supabase.from("phases").select("id,name,project_id,sort_order").eq("project_id", projectId).order("sort_order");
     const { data: pf } = await supabase.from("projects").select("*").eq("id", projectId).maybeSingle();
     setProjectFull(pf);
@@ -71,7 +91,7 @@ export default function LiveTracking() {
     setEvents((ev.data as Event[]) ?? []);
     setLines((bl as Line[]) ?? []);
     setLastSync(new Date());
-  }, [projectId]);
+  }, [projectId, sharedProject, projects]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -87,6 +107,7 @@ export default function LiveTracking() {
   }, [projectId, load]);
 
   const toggleTask = async (task: Task) => {
+    if (!canEditStudy(projectFull?.user_id, user?.id)) return;
     const status = done(task.status) ? "todo" : "done";
     setTasks((ts) => ts.map((x) => (x.id === task.id ? { ...x, status } : x)));
     const { error } = await supabase.from("tasks").update({ status }).eq("id", task.id);
@@ -127,7 +148,7 @@ export default function LiveTracking() {
     return m;
   }, [projectFull, phases, tasks, subtasks]);
 
-  const project = projects.find((p) => p.id === projectId);
+  const project = allProjects.find((p) => p.id === projectId);
   const plannedDays = [...planned.values()].flatMap((v) => [v.first, v.last]).sort();
   const plannedEnd = plannedDays[plannedDays.length - 1];
   const plannedNext = plannedDays[0];
@@ -142,15 +163,17 @@ export default function LiveTracking() {
             <h1 className="font-display text-3xl text-foreground flex items-center gap-2"><Activity className="h-7 w-7 text-primary" /> Suivi en temps réel</h1>
             <p className="text-sm text-muted-foreground flex items-center gap-2 mt-1">
               <Radio className={`h-3.5 w-3.5 ${live ? "text-primary animate-pulse" : "text-muted-foreground"}`} />
-              {live ? "Synchronisé en direct" : "Connexion…"} {lastSync && `· ${lastSync.toLocaleTimeString("fr-FR")}`}
+              {readOnly ? "Lecture seule · Actualisation toutes les 15 secondes" : live ? "Synchronisé en direct" : "Connexion…"} {lastSync && `· ${lastSync.toLocaleTimeString("fr-FR")}`}
             </p>
           </div>
           <Select value={projectId} onValueChange={setProjectId}>
             <SelectTrigger className="w-72"><SelectValue placeholder="Choisir un projet" /></SelectTrigger>
-            <SelectContent>{projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>)}</SelectContent>
+            <SelectContent>{allProjects.map((p) => <SelectItem key={p.id} value={p.id}>{p.title}{p.user_id !== user?.id ? " · Partagée (lecture seule)" : ""}</SelectItem>)}</SelectContent>
           </Select>
         </div>
 
+        {shared.isError && <p role="alert">Impossible de charger le suivi des études partagées.</p>}
+        {sharedProject && <Link className="text-sm underline" to={`/market-study/${sharedProject.study_id}?tab=audit`}>Ouvrir la Vérification de l’étude partagée</Link>}
         {!project ? <p className="text-muted-foreground">Aucun projet.</p> : <>
           <div className="grid gap-4 md:grid-cols-4">
             <Card><CardHeader className="pb-2"><CardTitle className="text-sm flex gap-2"><CheckCircle2 className="h-4 w-4 text-primary" />Avancement</CardTitle></CardHeader>
@@ -186,7 +209,7 @@ export default function LiveTracking() {
                     const sd = st.filter((s) => done(s.status)).length;
                     return (
                       <div key={t.id} className="py-2 flex flex-wrap items-center gap-3">
-                        <input type="checkbox" checked={done(t.status)} onChange={() => toggleTask(t)} className="h-4 w-4 accent-primary" aria-label={`Terminer ${t.title}`} />
+                        <input type="checkbox" disabled={readOnly} checked={done(t.status)} onChange={() => toggleTask(t)} className="h-4 w-4 accent-primary" aria-label={`Terminer ${t.title}`} />
                         <span className={`flex-1 min-w-[200px] text-sm ${done(t.status) ? "line-through text-muted-foreground" : "text-foreground"}`}>{t.title}</span>
                         <Badge variant="outline">{t.priority}</Badge>
                         {st.length > 0 && <span className="text-xs text-muted-foreground">{sd}/{st.length} sous-tâches</span>}

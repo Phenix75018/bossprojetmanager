@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
@@ -9,16 +11,16 @@ import { Progress } from "@/components/ui/progress";
 import { DEFAULT_CONFIG, orderedSections, type MarketStudyConfig, type MarketStudySection } from "@/lib/marketStudy";
 import { auditMarketStudy } from "@/lib/marketStudyAudit";
 
-interface Row { id: string; title: string; config: MarketStudyConfig; sections: MarketStudySection[] }
+interface Row { user_id: string; id: string; title: string; config: MarketStudyConfig; sections: MarketStudySection[] }
 
 export default function StudyCompare() {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const { user } = useAuth();
   const [sort, setSort] = useState<"score" | "title">("score");
-
-  useEffect(() => {
-    supabase.from("market_studies").select("id,title,config,sections").order("created_at", { ascending: false })
-      .then(({ data }) => setRows(((data ?? []) as any[]).map((d) => ({ id: d.id, title: d.title, config: { ...DEFAULT_CONFIG, ...(d.config ?? {}) }, sections: d.sections ?? [] }))));
-  }, []);
+  const { data: rows, isError } = useQuery({ queryKey: ["study-compare", user?.id], enabled: !!user, refetchInterval: 15000, queryFn: async () => {
+    const { data, error } = await supabase.from("market_studies").select("id,user_id,title,config,sections").order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((d) => ({ ...d, config: { ...DEFAULT_CONFIG, ...(d.config as any) }, sections: (d.sections ?? []) as unknown as MarketStudySection[] })) as Row[];
+  }});
 
   const items = useMemo(() => (rows ?? []).map((r) => {
     const wanted = orderedSections(r.config.sections);
@@ -38,7 +40,7 @@ export default function StudyCompare() {
             <Button size="sm" variant={sort === "title" ? "default" : "outline"} onClick={() => setSort("title")}>Trier par nom</Button>
           </div>
         </div>
-        {!rows ? <Loader2 className="animate-spin" /> : items.length === 0 ? (
+        {isError ? <p role="alert">Impossible de charger les études.</p> : !rows ? <Loader2 className="animate-spin" /> : items.length === 0 ? (
           <p className="text-muted-foreground">Aucune étude. <Link to="/market-studies" className="underline">Lancer une étude</Link></p>
         ) : (
           <div className="overflow-x-auto rounded-lg border bg-card">
@@ -49,7 +51,7 @@ export default function StudyCompare() {
               <tbody>
                 {items.map((s) => (
                   <tr key={s.id} className="border-b last:border-0 align-top">
-                    <td className="p-3 font-medium">{s.title}</td>
+                    <td className="p-3 font-medium">{s.title}{s.user_id !== user?.id && <Badge variant="secondary" className="mt-1 block w-fit">Partagée · Lecture seule</Badge>}</td>
                     <td className="p-3">{s.config.sector || <span className="text-destructive">Non renseigné</span>}<div className="text-xs text-muted-foreground">{s.config.geography}</div></td>
                     <td className="p-3"><div className="flex flex-wrap gap-1">{s.config.frameworks.map((f) => <Badge key={f} variant="secondary">{f}</Badge>)}</div></td>
                     <td className="p-3 min-w-32">{s.written} / {s.wanted}<Progress value={s.wanted ? (s.written / s.wanted) * 100 : 0} className="mt-1" /></td>

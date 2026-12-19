@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { DEFAULT_CONFIG, completion, type MarketStudySection } from "@/lib/marketStudy";
 import { deleteStudyWithMirror } from "@/lib/marketStudyTracking";
 
-interface Row { id: string; title: string; description: string; config: any; sections: any; created_at: string }
+interface Row { user_id: string; id: string; title: string; description: string; config: any; sections: any; created_at: string }
 
 export default function MarketStudies() {
   const { user } = useAuth();
@@ -93,7 +93,7 @@ export default function MarketStudies() {
                     <p className="text-xs text-muted-foreground">{pct}% rédigé · {new Date(r.created_at).toLocaleDateString("fr-FR")}</p>
                   </Link>
                   <div className="border-t border-border px-6 py-3 flex justify-end">
-                    <button aria-label="Supprimer" onClick={() => remove(r.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 className="w-4 h-4" /></button>
+                    {r.user_id === user?.id ? <button aria-label="Supprimer" onClick={() => remove(r.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 className="w-4 h-4" /></button> : <span className="text-xs text-muted-foreground">Partagée · Lecture seule</span>}
                   </div>
                 </div>
               );

@@ -1,6 +1,4 @@
-# Correctifs du workflow Security Scan
-
-- [x] Reproduire et corriger l’échec de détection de secrets Gitleaks.
-- [x] Reproduire et corriger l’échec de l’audit des dépendances.
-- [x] Reproduire et corriger l’échec des contrôles de migrations.
-- [x] Rejouer les contrôles, vérifier l’aperçu et valider les changements.
+# Partage des études en lecture
+- [ ] Lien de lecture public, secret et révocable (choix confirmé).
+- [ ] Études reçues dans Comparer les études et Suivi live, sans actions de modification.
+- [ ] Tests des droits et du parcours de partage.

@@ -1,3 +1,5 @@
+import ShareStudyDialog from "@/components/ShareStudyDialog";
+import { canEditStudy } from "@/lib/studyAccess";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
@@ -33,6 +35,7 @@ export default function MarketStudyDetail() {
   const [description, setDescription] = useState("");
   const [config, setConfig] = useState<MarketStudyConfig>(DEFAULT_CONFIG);
   const [sections, setSections] = useState<MarketStudySection[]>([]);
+  const [found, setFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -41,10 +44,12 @@ export default function MarketStudyDetail() {
   const [draft, setDraft] = useState("");
   const [tab, setTab] = useState(params.get("tab") === "audit" ? "audit" : "config");
   const { user } = useAuth();
+  const [ownerId, setOwnerId] = useState<string | null>(null);
+  const canEdit = canEditStudy(ownerId, user?.id);
   const [projectId, setProjectId] = useState<string | null>(null);
   const projectRef = useRef<string | null>(null);
   const sync = async (secs: MarketStudySection[], cfg = config) => {
-    if (!user) return;
+    if (!user || !canEdit) return;
     try {
       const pid = await syncStudyToTracking({ studyId: id!, userId: user.id, projectId: projectRef.current, title, description, config: cfg, sections: secs });
       projectRef.current = pid; setProjectId(pid);
@@ -55,15 +60,18 @@ export default function MarketStudyDetail() {
     (async () => {
       const { data } = await supabase.from("market_studies").select("*").eq("id", id!).single();
       if (data) {
+        setFound(true);
+        setOwnerId(data.user_id);
         setTitle(data.title);
         setDescription(data.description);
         setConfig({ ...DEFAULT_CONFIG, ...(data.config as any) });
         setSections((data.sections as any) ?? []);
         projectRef.current = data.project_id; setProjectId(data.project_id);
-        if (user) syncStudyToTracking({ studyId: data.id, userId: user.id, projectId: data.project_id, title: data.title, description: data.description,
+        if (canEditStudy(data.user_id, user?.id)) syncStudyToTracking({ studyId: data.id, userId: user.id, projectId: data.project_id, title: data.title, description: data.description,
           config: { ...DEFAULT_CONFIG, ...(data.config as any) }, sections: (data.sections as any) ?? [] })
           .then((pid) => { projectRef.current = pid; setProjectId(pid); }).catch(console.error);
-        if (((data.sections as any) ?? []).length) setTab("report");
+        if (params.get("tab") === "audit") setTab("audit");
+        else if (((data.sections as any) ?? []).length || data.user_id !== user?.id) setTab("report");
       }
       setLoading(false);
     })();
@@ -79,6 +87,7 @@ export default function MarketStudyDetail() {
   }, [params, loading]);
 
   const persist = async (patch: Record<string, unknown>) => {
+    if (!canEdit) throw new Error("Accès en lecture seule");
     const { error } = await supabase.from("market_studies").update(patch as any).eq("id", id!);
     if (error) toast.error("Enregistrement impossible");
   };
@@ -94,6 +103,7 @@ export default function MarketStudyDetail() {
     setConfig((c) => ({ ...c, [k]: c[k].includes(v) ? c[k].filter((x) => x !== v) : [...c[k], v] }));
 
   const generateOne = async (key: string, current: MarketStudySection[]) => {
+    if (!canEdit) return null;
     const meta = SECTION_CATALOG.find((s) => s.key === key)!;
     setBusyKey(key);
     const previous = current.filter((s) => s.key !== key && s.content).map((s) => ({ title: s.title, content: s.content }));
@@ -161,6 +171,8 @@ export default function MarketStudyDetail() {
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
 
+  if (!found) return <div className="container pt-24"><h1>Étude indisponible</h1><p>Votre accès a peut-être été révoqué.</p><Link to="/market-studies/compare">Comparer les études</Link></div>;
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -174,7 +186,9 @@ export default function MarketStudyDetail() {
             <p className="text-muted-foreground text-sm">{config.sector || "Secteur à préciser"} · {config.geography} · {pct}% rédigé</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {running ? (
+            {canEdit && <ShareStudyDialog studyId={id!} />}
+            {!canEdit && <span className="text-sm text-muted-foreground">Étude partagée · Lecture seule</span>}
+            {canEdit && (running ? (
               <Button variant="outline" onClick={() => (stopRef.current = true)} className="gap-2"><Square className="w-4 h-4" /> Arrêter</Button>
             ) : (
               <>
@@ -185,7 +199,7 @@ export default function MarketStudyDetail() {
                   <Button variant="outline" onClick={() => generateAll(true)}>Compléter les sections manquantes</Button>
                 )}
               </>
-            )}
+            ))}
             {projectId && <Button variant="outline" asChild className="gap-2"><Link to={`/tracking?project=${projectId}`}><Activity className="w-4 h-4" /> Suivi live</Link></Button>}
             <Button variant="outline" onClick={exportPdf} disabled={!ordered.length} className="gap-2"><FileDown className="w-4 h-4" /> PDF</Button>
             <Button variant="outline" onClick={exportMd} disabled={!ordered.length} className="gap-2"><FileText className="w-4 h-4" /> Markdown</Button>
@@ -194,13 +208,13 @@ export default function MarketStudyDetail() {
         {(running || pct > 0) && <Progress value={pct} className="mb-6" />}
 
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList><TabsTrigger value="config">Configuration</TabsTrigger><TabsTrigger value="report">Rapport ({ordered.length})</TabsTrigger><TabsTrigger value="audit">Vérification ({audit.score}/100)</TabsTrigger></TabsList>
+          <TabsList>{canEdit && <TabsTrigger value="config">Configuration</TabsTrigger>}<TabsTrigger value="report">Rapport ({ordered.length})</TabsTrigger><TabsTrigger value="audit">Vérification ({audit.score}/100)</TabsTrigger></TabsList>
 
           <TabsContent value="audit" className="mt-6">
             <MarketStudyAuditPanel audit={audit} onOpen={(k) => { setTab("report"); setTimeout(() => document.getElementById(k)?.scrollIntoView({ behavior: "smooth" }), 200); }} />
           </TabsContent>
 
-          <TabsContent value="config" className="space-y-6 mt-6">
+          {canEdit && <TabsContent value="config" className="space-y-6 mt-6">
             <div className="glass-card rounded-2xl p-6 grid md:grid-cols-2 gap-4">
               <div className="md:col-span-2"><Label>Titre</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} /></div>
               <div className="md:col-span-2"><Label>Produit / projet étudié</Label><Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
@@ -272,7 +286,7 @@ export default function MarketStudyDetail() {
               </div>
             </div>
             <div className="flex justify-end"><Button onClick={saveConfig} className="gap-2"><Save className="w-4 h-4" /> Enregistrer la configuration</Button></div>
-          </TabsContent>
+          </TabsContent>}
 
           <TabsContent value="report" className="space-y-6 mt-6">
             {orderedSections(config.sections).map((m, i) => {
@@ -282,14 +296,14 @@ export default function MarketStudyDetail() {
                 <section key={m.key} id={m.key} className="glass-card rounded-2xl p-6">
                   <div className="flex justify-between items-center gap-2 mb-4">
                     <h2 className="font-display text-xl font-bold">{i + 1}. {m.title}</h2>
-                    <div className="flex gap-1">
+                    {canEdit && <div className="flex gap-1">
                       {s && editing !== m.key && (
                         <Button size="icon" variant="ghost" aria-label="Modifier" onClick={() => { setEditing(m.key); setDraft(s.content); }}><Pencil className="w-4 h-4" /></Button>
                       )}
                       <Button size="icon" variant="ghost" aria-label="Régénérer" disabled={running || !!busyKey} onClick={() => generateOne(m.key, sections)}>
                         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                       </Button>
-                    </div>
+                    </div>}
                   </div>
                   {editing === m.key ? (
                     <div className="space-y-2">

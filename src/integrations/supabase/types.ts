@@ -613,6 +613,82 @@ export type Database = {
           },
         ]
       }
+      market_study_share_links: {
+        Row: {
+          created_at: string
+          id: string
+          study_id: string
+          token: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          study_id: string
+          token?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          study_id?: string
+          token?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "market_study_share_links_study_id_fkey"
+            columns: ["study_id"]
+            isOneToOne: true
+            referencedRelation: "market_studies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      market_study_shares: {
+        Row: {
+          created_at: string
+          id: string
+          recipient_email: string
+          share_link_id: string | null
+          study_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          recipient_email: string
+          share_link_id?: string | null
+          study_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          recipient_email?: string
+          share_link_id?: string | null
+          study_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "market_study_shares_share_link_id_fkey"
+            columns: ["share_link_id"]
+            isOneToOne: false
+            referencedRelation: "market_study_share_links"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "market_study_shares_study_id_fkey"
+            columns: ["study_id"]
+            isOneToOne: false
+            referencedRelation: "market_studies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       notification_preferences: {
         Row: {
           created_at: string
@@ -1054,6 +1130,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_market_study_link: {
+        Args: { link_token: string }
+        Returns: string
+      }
+      read_shared_market_study: { Args: { link_token: string }; Returns: Json }
+      shared_market_study_tracking: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       verify_share_password: {
         Args: { hashed_password: string; plain_password: string }
         Returns: boolean
