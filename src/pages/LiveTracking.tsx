@@ -225,7 +225,7 @@ export default function LiveTracking() {
               </Card>
             );
           })}
-          <p className="text-xs text-muted-foreground">Les modifications (ici, dans le plan ou le <Link to="/calendar" className="underline">calendrier</Link>) apparaissent instantanément.</p>
+          <p className="text-xs text-muted-foreground">{readOnly ? "Étude reçue en lecture seule. Les données sont actualisées toutes les 15 secondes." : <>Les modifications (ici, dans le plan ou le <Link to="/calendar" className="underline">calendrier</Link>) apparaissent instantanément.</>}</p>
         </>}
       </main>
     </div>

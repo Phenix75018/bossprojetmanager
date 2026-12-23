@@ -2,8 +2,7 @@
 export function canEditStudy(ownerId: string | null | undefined, userId: string | null | undefined) {
   return Boolean(ownerId && userId && ownerId === userId);
 }
-export function normalizeStudyEmail(email: string) {
-  const value = email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error("Saisissez une adresse e-mail valide");
-  return value;
+/** A public share link is accepted only with an opaque UUID token. */
+export function isStudyShareToken(token: string | undefined) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token ?? "");
 }

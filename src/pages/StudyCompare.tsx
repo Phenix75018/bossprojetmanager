@@ -17,9 +17,15 @@ export default function StudyCompare() {
   const { user } = useAuth();
   const [sort, setSort] = useState<"score" | "title">("score");
   const { data: rows, isError } = useQuery({ queryKey: ["study-compare", user?.id], enabled: !!user, refetchInterval: 15000, queryFn: async () => {
-    const { data, error } = await supabase.from("market_studies").select("id,user_id,title,config,sections").order("created_at", { ascending: false });
-    if (error) throw error;
-    return (data ?? []).map((d) => ({ ...d, config: { ...DEFAULT_CONFIG, ...(d.config as any) }, sections: (d.sections ?? []) as unknown as MarketStudySection[] })) as Row[];
+    const data = [];
+    for (let offset = 0; ; ) {
+      const result = await supabase.from("market_studies").select("id,user_id,title,config,sections").order("created_at", { ascending: false }).order("id").range(offset, offset + 199);
+      if (result.error) throw result.error;
+      if (!result.data?.length) break;
+      data.push(...result.data);
+      offset += result.data.length;
+    }
+    return data.map((d) => ({ ...d, config: { ...DEFAULT_CONFIG, ...(d.config as any) }, sections: (d.sections ?? []) as unknown as MarketStudySection[] })) as Row[];
   }});
 
   const items = useMemo(() => (rows ?? []).map((r) => {
